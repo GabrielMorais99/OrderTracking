@@ -1,0 +1,155 @@
+# ============================================================================
+# Azure DevOps Pipeline — OrderTracking
+# ----------------------------------------------------------------------------
+# Stages:
+#   1) Build       — restore/build/test dos projetos .NET 10 + publicacao do
+#                    resultado de cobertura.
+#   2) Docker      — build das 3 imagens (api, worker, web) e tag com BuildId.
+#   3) Publish     — (OPCIONAL) push para o Azure Container Registry. Deixei
+#                    comentado. Para ativar, configure a service connection
+#                    'acr-order-tracking' e descomente o bloco Docker@2 login.
+#
+# Variaveis uteis:
+#   buildConfiguration  — Release (padrao) ou Debug.
+#   dotnetVersion       — versao do SDK a instalar no agente.
+#   imageTag            — tag comum nas 3 imagens.
+# ============================================================================
+
+trigger:
+  branches:
+    include:
+      - main
+      - master
+      - develop
+  paths:
+    exclude:
+      - docs/**
+      - README.md
+      - "**/*.md"
+
+pr:
+  branches:
+    include:
+      - main
+      - master
+      - develop
+
+variables:
+  buildConfiguration: Release
+  dotnetVersion: "10.0.x"
+  imageTag: $(Build.BuildId)
+  solution: OrderTracking.sln
+
+stages:
+  - stage: Build
+    displayName: "Build & Test (.NET 10)"
+    jobs:
+      - job: BuildJob
+        displayName: "Restore / Build / Test"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - task: UseDotNet@2
+            displayName: "Instalar .NET $(dotnetVersion)"
+            inputs:
+              packageType: sdk
+              version: $(dotnetVersion)
+              includePreviewVersions: false
+
+          - task: DotNetCoreCLI@2
+            displayName: "dotnet restore"
+            inputs:
+              command: restore
+              projects: $(solution)
+
+          - task: DotNetCoreCLI@2
+            displayName: "dotnet build"
+            inputs:
+              command: build
+              projects: $(solution)
+              arguments: "--configuration $(buildConfiguration) --no-restore"
+
+          - task: DotNetCoreCLI@2
+            displayName: "dotnet test (com cobertura)"
+            inputs:
+              command: test
+              projects: "tests/**/*.csproj"
+              arguments: '--configuration $(buildConfiguration) --no-build --collect:"XPlat Code Coverage" --logger trx --results-directory $(Agent.TempDirectory)/TestResults'
+              publishTestResults: true
+
+          # A antiga task de publicacao Cobertura foi deprecada pela Microsoft
+          # em favor de artifacts do pipeline. O Azure DevOps renderiza a
+          # cobertura automaticamente no tab de coverage da execucao a partir
+          # do artifact publicado abaixo. Para um relatorio HTML rico, rode
+          # "reportgenerator" como ferramenta global dotnet antes desta etapa.
+          - task: PublishPipelineArtifact@1
+            displayName: "Publicar cobertura (artifact)"
+            condition: succeededOrFailed()
+            inputs:
+              targetPath: "$(Agent.TempDirectory)/TestResults"
+              artifact: code-coverage
+              publishLocation: pipeline
+
+  - stage: Docker
+    displayName: "Docker Build"
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: DockerBuildJob
+        displayName: "Build das imagens api/worker/web"
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          # Para publicar no ACR:
+          #   1) Crie uma service connection do tipo Docker Registry apontando para seu ACR.
+          #   2) Ajuste 'containerRegistry' abaixo e descomente o bloco Docker@2 login + push.
+          # - task: Docker@2
+          #   displayName: "Login ACR"
+          #   inputs:
+          #     command: login
+          #     containerRegistry: acr-order-tracking
+
+          - task: Docker@2
+            displayName: "Build imagem API"
+            inputs:
+              command: build
+              Dockerfile: docker/api.Dockerfile
+              buildContext: "$(Build.SourcesDirectory)"
+              repository: ordertracking/api
+              tags: |
+                $(imageTag)
+                latest
+
+          - task: Docker@2
+            displayName: "Build imagem Worker"
+            inputs:
+              command: build
+              Dockerfile: docker/worker.Dockerfile
+              buildContext: "$(Build.SourcesDirectory)"
+              repository: ordertracking/worker
+              tags: |
+                $(imageTag)
+                latest
+
+          - task: Docker@2
+            displayName: "Build imagem Web"
+            inputs:
+              command: build
+              Dockerfile: docker/web.Dockerfile
+              buildContext: "$(Build.SourcesDirectory)"
+              repository: ordertracking/web
+              tags: |
+                $(imageTag)
+                latest
+
+          # - task: Docker@2
+          #   displayName: "Push para ACR"
+          #   inputs:
+          #     command: push
+          #     containerRegistry: acr-order-tracking
+          #     repository: ordertracking/api
+          #     tags: |
+          #       $(imageTag)
+          #       latest
