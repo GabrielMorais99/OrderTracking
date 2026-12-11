@@ -1,6 +1,8 @@
 # OrderTracking — integração de pedidos (API + fila + SQL + React)
 
-Solução de referência para o teste prático: API **não** persiste pedidos no `POST` (apenas publica na fila); o **worker** consome, valida, aplica idempotência por `Id` e grava no **SQL Server**. Leituras (`GET`) vêm do banco; **MongoDB** é usado como cache de leitura. Observabilidade com **Serilog** estruturado e **OpenTelemetry** exportando para **Jaeger**.
+[![CI](https://github.com/GabrielMorais99/OrderTracking/actions/workflows/ci.yml/badge.svg)](https://github.com/GabrielMorais99/OrderTracking/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+Recebimento de pedidos com escrita assíncrona: a API **não** persiste pedidos no `POST` (apenas publica na fila); o **worker** consome, valida, aplica idempotência por `Id` e grava no **SQL Server**. Leituras (`GET`) vêm do banco; **MongoDB** é usado como cache de leitura. Observabilidade com **Serilog** estruturado e **OpenTelemetry** exportando para **Jaeger**.
 
 ## Visão da solução
 
